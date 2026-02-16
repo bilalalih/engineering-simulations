@@ -1,0 +1,10 @@
+^C:\USERS\USER\DOCUMENTS\C_PLUS_PLUS_ENGINEERING_SIMULATIONS_60\DAY_ONE\ROBOTICS_SIM\BUILD\CMAKEFILES\AF7DE01040C0CBE277B4194B97E36090\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Users/USER/Documents/c_plus_plus_engineering_simulations_60/day_one/robotics_sim -BC:/Users/USER/Documents/c_plus_plus_engineering_simulations_60/day_one/robotics_sim/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Users/USER/Documents/c_plus_plus_engineering_simulations_60/day_one/robotics_sim/build/RoboticsSim.sln
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

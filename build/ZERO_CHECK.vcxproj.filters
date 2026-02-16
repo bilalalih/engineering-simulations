@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Users\USER\Documents\c_plus_plus_engineering_simulations_60\day_one\robotics_sim\build\CMakeFiles\af7de01040c0cbe277b4194b97e36090\generate.stamp.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{15F4F38A-C5ED-301B-900F-F9D0A48F52AC}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>
