@@ -15,5 +15,5 @@ Mat2 Mat2::operator*(const Mat2& m) const {
 Mat2 Mat2::rotation(double theta_rad) {
   const double ct = std::cos(theta_rad);
   const double st = std::sin(theta_rad);
-  return {ct, -st, st, -ct};
+  return {ct, -st, st, ct};
 }
