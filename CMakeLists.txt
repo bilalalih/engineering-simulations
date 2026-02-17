@@ -4,4 +4,14 @@ project(RoboticsSim)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(robotics_sim src/main.cpp)
+add_executable(robotics_sim
+    src/main.cpp
+    src/mat2.cpp
+    src/vec2.cpp
+)
+
+add_executable(test_math
+    src/test_math.cpp
+    src/mat2.cpp
+    src/vec2.cpp
+)

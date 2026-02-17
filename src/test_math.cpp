@@ -34,6 +34,14 @@ int main() {
 
     rc |= require(approx(a.dot(b), 1.0*3.0 + 2.0*5.0), "Vec2 dot");
   }
+  // Matrix mul
+  {
+    Mat2 A{1.0, 2.0, 3.0, 4.0};
+    Mat2 B{5.0, 6.0, 7.0, 8.0};
+
+    Mat2 C = A * B;
+    rc |= require(approx(C.a, 19.0) && approx(C.b, 22.0) && approx(C.c, 43.0) && approx(C.d, 50.0) , "Mat2 matrix mul");
+  }
 
   // Rotation: rotate (1, 0) by 90deg -> (0, 1)
   {
