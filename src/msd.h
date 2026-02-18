@@ -9,4 +9,5 @@ struct MSD {
   double v = 0.0;
 
   double step(double u, double dt); // returns acceleration
+  double energy() const; // total mechanical energy
 };

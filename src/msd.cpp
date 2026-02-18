@@ -8,3 +8,8 @@ double MSD::step(double u, double dt) {
 
   return a;
 }
+
+double MSD::energy() const {
+  // E = 1/2m v^2 + 1/2 k x^2
+  return 0.5 * m * v * v + 0.5 * k * x * x;
+}
