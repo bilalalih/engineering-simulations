@@ -15,3 +15,10 @@ add_executable(test_math
     src/mat2.cpp
     src/vec2.cpp
 )
+
+add_executable(test_sim
+    src/test_sim.cpp
+    src/csv_logger.cpp
+    src/msd.cpp
+    src/sim_clock.cpp
+)
