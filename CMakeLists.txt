@@ -22,3 +22,11 @@ add_executable(test_sim
     src/msd.cpp
     src/sim_clock.cpp
 )
+
+add_executable(test_pid
+    src/test_pid.cpp
+    src/csv_logger.cpp
+    src/sim_clock.cpp
+    src/pid.cpp
+    src/msd.cpp
+)
