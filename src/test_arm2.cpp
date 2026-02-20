@@ -11,7 +11,13 @@ static double wrap_pi(double a) {
   return a;
 }
 
-int main() {
+struct Result {
+  double th1d, th2d;
+  double th1, th2;
+  Vec2 ee;
+};
+
+static Result run_case(bool elbow_up, const Vec2& target, const char* csv_name) {
   SimClock clk(0.001);
 
   Arm2 arm;
@@ -24,21 +30,18 @@ int main() {
   arm.b1 = 0.3;
   arm.b2 = 0.3;
 
-  const Vec2 target{1.2, 0.3};
-
   double th1d = 0.0, th2d = 0.0;
-  const bool ok = arm.ik(target, /*elbow_up=*/true, th1d, th2d);
-  if(!ok) {
-    std::cerr << "Target unreachable: (" << target.x << "," << target.y << ")\n";
-    return 1;
+  if(!arm.ik(target, elbow_up, th1d, th2d)) {
+    std::cerr << "Unreachable target\n";
+    std::exit(1);
   }
 
   // Joint-space PD
   const double kp1 = 80.0, kd1 = 12.0;
   const double kp2 = 80.0, kd2 = 12.0;
 
-  CsvLogger log("arm2_pd.csv");
-  log.write_header({"t","th1","th2","w1","w2","th1d","th2d","tau1","tau2","x","y","xt","yt"});
+  CsvLogger log(csv_name);
+  log.write_header({"t","th1","th2","w1","w2","th1d","th2d","x","y","xt","yt"});
 
   while (clk.t < 4.0) {
     const double e1 = wrap_pi(th1d - arm.th1);
@@ -50,14 +53,42 @@ int main() {
     arm.step(tau1, tau2, clk.dt);
 
     const Vec2 ee = arm.fk();
-    log.write_row({clk.t, arm.th1, arm.th2, arm.w1, arm.w2, th1d, th2d, tau1, tau2, ee.x, ee.y, target.x, target.y});
+    log.write_row({clk.t, arm.th1, arm.th2, arm.w1, arm.w2, th1d, th2d, ee.x, ee.y, target.x, target.y});
     clk.tick();
   }
 
-  const Vec2 ee = arm.fk();
-  std::cout << "Done. Wrote arm2_pd.csv\n";
-  std::cout << "Final EE: (" << ee.x << "," << ee.y << ")\n";
-  std::cout << "Target : (" << target.x << "," << target.y << ")\n";
-  std::cout << "Error :(" << (target.x - ee.x) << "," << (target.y - ee.y) << ")\n";
+  Result r;
+  r.th1d = th1d; r.th2d = th2d;
+  r.th1 = arm.th1; r.th2 = arm.th2;
+  r.ee = arm.fk();
+  return r;
+}
+
+int main() {
+  Vec2 target{1.2, 0.3};
+
+  const Result up = run_case(true, target, "arm_up.csv");
+  const Result down = run_case(false, target, "arm_down.csv");
+
+  std::cout << "Target: (" << target.x << "," << target.y << ")\n\n";
+
+  std::cout << "[Elbow UP]\n";
+  std::cout << "IK th* = (" << up.th1d << "," << up.th2d << ")\n";
+  std::cout << "Final th = (" << up.th1 << "," << up.th2 << ")\n";
+  std::cout << "Final EE = (" << up.ee.x << "," << up.ee.y << ")\n";
+  std::cout << "EE error = (" << (target.x - up.ee.x) << "," << (target.y - up.ee.y) << ")\n\n";
+
+  std::cout << "[Elbow DOWN]\n";
+  std::cout << "IK th* = (" << down.th1d << "," << down.th2d << ")\n";
+  std::cout << "Final th = (" << down.th1 << "," << down.th2 << ")\n";
+  std::cout << "Final EE = (" << down.ee.x << "," << down.ee.y << ")\n";
+  std::cout << "EE error = (" << (target.x - down.ee.x) << "," << (target.y - down.ee.y) << ")\n\n";
+
+  // Simple confirmation criteria:
+  const bool different_joint_targets = (std::fabs(up.th1d - down.th1d) > 1e-3) || (std::fabs(up.th2d - down.th2d) > 1e-3);
+  const bool both_reach_target = (std::fabs(target.x - up.ee.x) < 1e-2 && std::fabs(target.y - up.ee.y) < 1e-2) &&
+             (std::fabs(target.x - down.ee.x) < 1e-2 && std::fabs(target.y - down.ee.y) < 1e-2);
+  std::cout << "Different IK joint targets? " << (different_joint_targets ? "YES" : "NO") << "\n";
+  std::cout << "Both reach target (within 1e-2)? " << (both_reach_target ? "YES" : "NO") << "\n";
   return 0;
 }
