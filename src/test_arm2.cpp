@@ -3,6 +3,7 @@
 #include "arm2.h"
 #include <iostream>
 #include <cmath>
+#include <algorithm>
 
 static double wrap_pi(double a) {
   const double pi = 3.14159265358979323846;
@@ -40,20 +41,25 @@ static Result run_case(bool elbow_up, const Vec2& target, const char* csv_name) 
   const double kp1 = 80.0, kd1 = 12.0;
   const double kp2 = 80.0, kd2 = 12.0;
 
+  const double tau_max1 = 15.0;
+  const double tau_max2 = 15.0;
+
   CsvLogger log(csv_name);
-  log.write_header({"t","th1","th2","w1","w2","th1d","th2d","x","y","xt","yt"});
+  log.write_header({"t","th1","th2","w1","w2","th1d","th2d","tau1_unsat","tau2_unsat","tau1","tau2","x","y","xt","yt"});
 
   while (clk.t < 4.0) {
     const double e1 = wrap_pi(th1d - arm.th1);
     const double e2 = wrap_pi(th2d - arm.th2);
 
-    const double tau1 = kp1 * e1 + kd1 * (0.0 - arm.w1);
-    const double tau2 = kp2 * e2 + kd2 * (0.0 - arm.w2);
+    const double tau1_unsat = kp1 * e1 + kd1 * (0.0 - arm.w1);
+    const double tau2_unsat = kp2 * e2 + kd2 * (0.0 - arm.w2);
 
+    const double tau1 = std::clamp(tau1_unsat, -tau_max1, tau_max1);
+    const double tau2 = std::clamp(tau2_unsat, -tau_max2, tau_max2);
     arm.step(tau1, tau2, clk.dt);
 
     const Vec2 ee = arm.fk();
-    log.write_row({clk.t, arm.th1, arm.th2, arm.w1, arm.w2, th1d, th2d, ee.x, ee.y, target.x, target.y});
+    log.write_row({clk.t, arm.th1, arm.th2, arm.w1, arm.w2, th1d, th2d, tau1_unsat, tau2_unsat, tau1, tau2, ee.x, ee.y, target.x, target.y});
     clk.tick();
   }
 
