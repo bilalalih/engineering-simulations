@@ -12,13 +12,17 @@ static double wrap_pi(double a) {
   return a;
 }
 
-struct Result {
-  double th1d, th2d;
-  double th1, th2;
-  Vec2 ee;
-};
+static double ang_dist(double a, double b) {
+  return wrap_pi(a - b);
+}
 
-static Result run_case(bool elbow_up, const Vec2& target, const char* csv_name) {
+static double ik_cost(double th1, double th2, double cur1, double cur2) {
+  const double d1 = ang_dist(th1, cur1);
+  const double d2 = ang_dist(th2, cur2);
+  return d1*d1 + d2*d2;
+}
+
+int main() {
   SimClock clk(0.001);
 
   Arm2 arm;
@@ -31,70 +35,113 @@ static Result run_case(bool elbow_up, const Vec2& target, const char* csv_name) 
   arm.b1 = 0.3;
   arm.b2 = 0.3;
 
-  double th1d = 0.0, th2d = 0.0;
-  if(!arm.ik(target, elbow_up, th1d, th2d)) {
-    std::cerr << "Unreachable target\n";
-    std::exit(1);
+  const double cx = 1.1;  // circle center
+  const double cy = 0.2;
+  const double R = 0.15;   // radius
+  const double f = 0.25;   // Hz (circle frequency)
+  const double w = 2.0 * 3.14159265358979323846 * f;
+
+  {
+    const Vec2 target0{
+    cx + R * std::cos(0.0),
+    cy + R * std::sin(0.0)
+    };
+    double th1_up = 0.0, th2_up = 0.0;
+    double th1_dn = 0.0, th2_dn = 0.0;
+    const bool ok_up = arm.ik(target0, true, th1_up, th2_up);
+    const bool ok_dn = arm.ik(target0, false, th1_dn, th2_dn);
+    if (!ok_up && !ok_dn){
+      std::cerr << "Initial target unreachable";
+      return 1;
+    }
+
+    double th1d = th1_up, th2d = th2_up;
+    if (ok_up && ok_dn) {
+      auto wrap_pi = [](double a) {
+        const double pi = 3.14159265358979323846;
+        while (a > pi) a -= 2.0*pi;
+        while (a < -pi) a += 2.0*pi;
+        return a;
+      };
+      auto cost = [&](double t1, double t2) {
+        const double d1 = wrap_pi(t1 - arm.th1);
+        const double d2 = wrap_pi(t2 - arm.th2);
+        return d1*d1 + d2*d2;
+      };
+      if (cost(th1_dn, th2_dn) < cost(th1_up, th2_up)){
+        th1d = th1_dn;
+        th2d = th2_dn;
+      }
+    } else if (ok_dn) {
+      th1d = th1_dn;
+      th2d = th2_dn;
+    }
+
+    arm.th1 = th1d;
+    arm.th2 = th2d;
+    arm.w1 = 0.0;
+    arm.w2 = 0.0;
   }
-
   // Joint-space PD
-  const double kp1 = 80.0, kd1 = 12.0;
-  const double kp2 = 80.0, kd2 = 12.0;
+  const double kp1 = 120.0, kd1 = 20.0;
+  const double kp2 = 120.0, kd2 = 20.0;
 
-  const double tau_max1 = 15.0;
-  const double tau_max2 = 15.0;
+  CsvLogger log("arm2_circle.csv");
+  log.write_header({"t","th1","th2","w1","w2","th1d","th2d","tau1","tau2","x","y","xt","yt","ex","ey"});
 
-  CsvLogger log(csv_name);
-  log.write_header({"t","th1","th2","w1","w2","th1d","th2d","tau1_unsat","tau2_unsat","tau1","tau2","x","y","xt","yt"});
+  while (clk.t < 10.0) {
+    const Vec2 target{
+      cx + R * std::cos(w * clk.t),
+      cy + R * std::sin(w * clk.t)
+    };
 
-  while (clk.t < 4.0) {
+    double th1_u = 0.0, th2_u = 0.0;
+    double th1_d = 0.0, th2_d = 0.0;
+    const bool ok_up = arm.ik(target, true, th1_u, th2_u);
+    const bool ok_down = arm.ik(target, false, th1_d, th2_d);
+    if(!ok_up && !ok_down) {
+      // if unreachable due to numeric edge just skip torque for that step
+      // (shouldn't happen if you chose reacheable circle)
+      arm.step(0.0, 0.0, clk.dt);
+      clk.tick();
+      continue;
+    }
+
+    double th1d = th1_u, th2d = th2_u;
+    if(ok_up && ok_down) {
+      const double cu = ik_cost(th1_u, th2_u, arm.th1, arm.th2);
+      const double cd = ik_cost(th1_d, th2_d, arm.th1, arm.th2);
+      if(cd < cu) {
+        th1d = th1_d;
+        th2d = th2_d;
+      }
+    } else if (ok_down) {
+      th1d = th1_d;
+      th2d = th2_d;
+    }
+
     const double e1 = wrap_pi(th1d - arm.th1);
     const double e2 = wrap_pi(th2d - arm.th2);
+
+    const double tau_lim = 50.0;
 
     const double tau1_unsat = kp1 * e1 + kd1 * (0.0 - arm.w1);
     const double tau2_unsat = kp2 * e2 + kd2 * (0.0 - arm.w2);
 
-    const double tau1 = std::clamp(tau1_unsat, -tau_max1, tau_max1);
-    const double tau2 = std::clamp(tau2_unsat, -tau_max2, tau_max2);
+    const double tau1 = std::clamp(tau1_unsat, -tau_lim, tau_lim);
+    const double tau2 = std::clamp(tau2_unsat, -tau_lim, tau_lim);
     arm.step(tau1, tau2, clk.dt);
 
     const Vec2 ee = arm.fk();
-    log.write_row({clk.t, arm.th1, arm.th2, arm.w1, arm.w2, th1d, th2d, tau1_unsat, tau2_unsat, tau1, tau2, ee.x, ee.y, target.x, target.y});
+    const double ex = target.x - ee.x;
+    const double ey = target.y - ee.y;
+
+    log.write_row({clk.t, arm.th1, arm.th2, arm.w1, arm.w2, th1d, th2d,tau1, tau2, ee.x, ee.y, target.x, target.y, ex, ey});
     clk.tick();
   }
 
-  Result r;
-  r.th1d = th1d; r.th2d = th2d;
-  r.th1 = arm.th1; r.th2 = arm.th2;
-  r.ee = arm.fk();
-  return r;
-}
-
-int main() {
-  Vec2 target{1.2, 0.3};
-
-  const Result up = run_case(true, target, "arm_up.csv");
-  const Result down = run_case(false, target, "arm_down.csv");
-
-  std::cout << "Target: (" << target.x << "," << target.y << ")\n\n";
-
-  std::cout << "[Elbow UP]\n";
-  std::cout << "IK th* = (" << up.th1d << "," << up.th2d << ")\n";
-  std::cout << "Final th = (" << up.th1 << "," << up.th2 << ")\n";
-  std::cout << "Final EE = (" << up.ee.x << "," << up.ee.y << ")\n";
-  std::cout << "EE error = (" << (target.x - up.ee.x) << "," << (target.y - up.ee.y) << ")\n\n";
-
-  std::cout << "[Elbow DOWN]\n";
-  std::cout << "IK th* = (" << down.th1d << "," << down.th2d << ")\n";
-  std::cout << "Final th = (" << down.th1 << "," << down.th2 << ")\n";
-  std::cout << "Final EE = (" << down.ee.x << "," << down.ee.y << ")\n";
-  std::cout << "EE error = (" << (target.x - down.ee.x) << "," << (target.y - down.ee.y) << ")\n\n";
-
-  // Simple confirmation criteria:
-  const bool different_joint_targets = (std::fabs(up.th1d - down.th1d) > 1e-3) || (std::fabs(up.th2d - down.th2d) > 1e-3);
-  const bool both_reach_target = (std::fabs(target.x - up.ee.x) < 1e-2 && std::fabs(target.y - up.ee.y) < 1e-2) &&
-             (std::fabs(target.x - down.ee.x) < 1e-2 && std::fabs(target.y - down.ee.y) < 1e-2);
-  std::cout << "Different IK joint targets? " << (different_joint_targets ? "YES" : "NO") << "\n";
-  std::cout << "Both reach target (within 1e-2)? " << (both_reach_target ? "YES" : "NO") << "\n";
+  const Vec2 ee = arm.fk();
+  std::cout << "Done. Wrote arm2_circle.csv\n";
+  std::cout << "Final EE: (" << ee.x << "," << ee.y << ")\n";
   return 0;
 }
