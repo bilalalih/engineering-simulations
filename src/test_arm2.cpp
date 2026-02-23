@@ -41,6 +41,10 @@ int main() {
   const double f = 0.25;   // Hz (circle frequency)
   const double w = 2.0 * 3.14159265358979323846 * f;
 
+  const bool enable_forced_switch = true;
+  const double switch_t0 = 4.0; // force other branch at 4s
+  const double switch_t1 = 5.0; // stop forcing at 5s
+
   {
     const Vec2 target0{
     cx + R * std::cos(0.0),
@@ -86,8 +90,8 @@ int main() {
   const double kp1 = 120.0, kd1 = 20.0;
   const double kp2 = 120.0, kd2 = 20.0;
 
-  CsvLogger log("arm2_circle.csv");
-  log.write_header({"t","th1","th2","w1","w2","th1d","th2d","tau1","tau2","x","y","xt","yt","ex","ey"});
+  CsvLogger log("arm2_circle_branch.csv");
+  log.write_header({"t","branch","th1","th2","w1","w2","th1d","th2d","tau1","tau2","x","y","xt","yt","ex","ey"});
 
   while (clk.t < 10.0) {
     const Vec2 target{
@@ -107,17 +111,34 @@ int main() {
       continue;
     }
 
-    double th1d = th1_u, th2d = th2_u;
+    // choose nearest solution
+    double th1d = 0.0, th2d = 0.0;
+    int branch = 0;
+
     if(ok_up && ok_down) {
       const double cu = ik_cost(th1_u, th2_u, arm.th1, arm.th2);
       const double cd = ik_cost(th1_d, th2_d, arm.th1, arm.th2);
-      if(cd < cu) {
-        th1d = th1_d;
-        th2d = th2_d;
+      if(cu <= cd) {
+        th1d = th1_u; th2d = th2_u;
+        branch = +1;
+      } else {
+        th1d = th1_d; th2d = th2_d;
+        branch = -1;
       }
-    } else if (ok_down) {
+    } else if (ok_up) {
+      th1d = th1_u;
+      th2d = th2_u;
+      branch = +1;
+    } else {
       th1d = th1_d;
       th2d = th2_d;
+      branch = -1;
+    }
+
+    if (enable_forced_switch && clk.t >= switch_t0 && clk.t < switch_t1){
+      // Force the opposite branch if available
+      if (branch == +1 && ok_down) {th1d = th1_d; th2d = th2_d; branch = -1;}
+      else if (branch == -1 && ok_up) {th1d = th1_u; th2d = th2_u; branch = +1; }
     }
 
     const double e1 = wrap_pi(th1d - arm.th1);
@@ -136,12 +157,12 @@ int main() {
     const double ex = target.x - ee.x;
     const double ey = target.y - ee.y;
 
-    log.write_row({clk.t, arm.th1, arm.th2, arm.w1, arm.w2, th1d, th2d,tau1, tau2, ee.x, ee.y, target.x, target.y, ex, ey});
+    log.write_row({clk.t, (double)branch, arm.th1, arm.th2, arm.w1, arm.w2, th1d, th2d,tau1, tau2, ee.x, ee.y, target.x, target.y, ex, ey});
     clk.tick();
   }
 
   const Vec2 ee = arm.fk();
-  std::cout << "Done. Wrote arm2_circle.csv\n";
+  std::cout << "Done. Wrote arm2_circle_branch.csv\n";
   std::cout << "Final EE: (" << ee.x << "," << ee.y << ")\n";
   return 0;
 }
