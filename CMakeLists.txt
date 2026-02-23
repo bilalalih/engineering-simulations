@@ -39,3 +39,13 @@ add_executable(test_arm2
     src/mat2.cpp
     src/arm2.cpp
 )
+
+add_executable(test_taskspace
+    src/test_taskspace.cpp
+    src/sim_clock.cpp
+    src/csv_logger.cpp
+    src/vec2.cpp
+    src/mat2.cpp
+    src/arm2.cpp
+    src/jacobian2.cpp
+)
