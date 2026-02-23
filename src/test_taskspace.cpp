@@ -51,15 +51,16 @@ int main() {
 
   std::uint64_t sat1 = 0, sat2 = 0, N = 0;
 
-  // Task space proportional gain (velocity command)
-  const double k_task = 2.0; // increase for tighter tracking
-  const double v_max = 0.6; // cap task velocity
+  // Task space PD
+  const double k_task_p = 5.0;   // start here
+  const double k_task_d = 0.3;   // start here
+  const double v_max    = 1.0;   // allow slightly higher
 
   // Damping for pseudoinverse
-  const double lambda = 0.25;
+  const double lambda = 0.20;
 
   // Joint velocity servo torque
-  const double k_v = 10.0;
+  const double k_v = 14.0;
 
   // Torque saturation
   const double tau_lim = 80.0;
@@ -69,6 +70,9 @@ int main() {
                   "w1d", "w2d", "tau1", "tau2"});
 
   double max_err = 0.0;
+  double sum_err = 0.0;
+  std::uint64_t cnt_err = 0;
+  double max_err_steady = 0.0;
 
   while(clk.t < 10.0){
     const double xt = cx + R * std::cos(w * clk.t);
@@ -80,19 +84,21 @@ int main() {
     const double err = std::sqrt(norm2(ex, ey));
     max_err = std::max(max_err, err);
 
-    // Desired task velocity v = k * e (capped)
-    double vx = k_task * ex;
-    double vy = k_task * ey;
+    // Jacobian
+    const J2 J = jacobian(arm);
+
+    const double vx_cur = J.j11 * arm.w1 + J.j12 * arm.w2;
+    const double vy_cur = J.j21 * arm.w1 + J.j22 * arm.w2;
+
+    double vx = k_task_p * ex - k_task_d * vx_cur;
+    double vy = k_task_p * ey - k_task_d * vy_cur;
+
     const double vmag = std::sqrt(norm2(vx, vy));
     if (vmag > v_max && vmag > 0.0){
       const double s = v_max / vmag;
       vx *= s;
       vy *= s;
     }
-
-    // Jacobian
-    const J2 J = jacobian(arm);
-
 
     // Damped least squares
     // w_d = J^T (J J^T + λ^2 I)^-1 v
@@ -130,6 +136,12 @@ int main() {
     if (tau2s != tau2) ++sat2;
     ++N;
 
+    if (clk.t >= 2.0) {
+      sum_err += err;
+      ++cnt_err;
+      if (err > max_err_steady) max_err_steady = err;
+    }
+
     arm.step(tau1s, tau2s, clk.dt);
     log.write_row({clk.t, arm.th1, arm.th2, arm.w1, arm.w2, ee.x, ee.y, xt, yt, ex, ey, err,
                     w1d, w2d, tau1s, tau2s});
@@ -138,6 +150,8 @@ int main() {
 
   std::cout << "Done. Wrote arm2_taskspace.csv\n";
   std::cout << "max_err=" << max_err << "\n";
+  std::cout << "mean_err_steady=" << (sum_err / (double)cnt_err) << "\n";
+  std::cout << "max_err_steady=" << max_err_steady << "\n";
   std::cout << "sat1=" << (100.0 * sat1 / (double)N) << "% "
           << "sat2=" << (100.0 * sat2 / (double)N) << "%\n";
   return 0;
