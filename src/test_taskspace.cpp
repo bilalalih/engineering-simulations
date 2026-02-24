@@ -6,6 +6,15 @@
 #include <cmath>
 #include <algorithm>
 
+static double wrap_pi(double a) {
+  const double pi = 3.14159265358979323846;
+  const double two_pi = 2.0 * pi;
+  a = fmod(a + pi, two_pi);
+  if (a < 0) a += two_pi;
+  return a - pi;
+}
+
+
 static double norm2(double x, double y){
   return x*x + y*y;
 }
@@ -50,6 +59,11 @@ int main() {
   }
 
   std::uint64_t sat1 = 0, sat2 = 0, N = 0;
+  double max_err = 0.0;
+  double sum_err = 0.0;
+  std::uint64_t cnt_err = 0;
+  double max_err_steady = 0.0;
+
 
   // Task space PD
   const double k_task_p = 5.0;   // start here
@@ -65,16 +79,15 @@ int main() {
   // Torque saturation
   const double tau_lim = 80.0;
 
-  CsvLogger log("arm2_taskspace.csv");
-  log.write_header({"t", "th1", "th2", "w1", "w2", "x", "y", "xt", "yt", "ex", "ey", "err",
-                  "w1d", "w2d", "tau1", "tau2"});
+  const double th1_0 = 0.6; // preferred posture
+  const double th2_0 = 0.6;
+  const double k_ns = 0.0;  // nullspace strength (start 1.0-3.0)
 
-  double max_err = 0.0;
-  double sum_err = 0.0;
-  std::uint64_t cnt_err = 0;
-  double max_err_steady = 0.0;
+  CsvLogger log("arm2_taskspace_ns.csv");
+  log.write_header({"t", "th1", "th2", "w1", "w2", "x", "y", "xt", "yt", "err", "w1_task", "w2_task", "w1_ns",
+    "w2_ns", "w1d", "w2d", "tau1", "tau2"});
 
-  while(clk.t < 10.0){
+  while(clk.t < 10.0) {
     const double xt = cx + R * std::cos(w * clk.t);
     const double yt = cy + R * std::sin(w * clk.t);
 
@@ -108,10 +121,12 @@ int main() {
     const double a21 = a12;
     const double a22 = J.j21*J.j21 + J.j22*J.j22 + lambda*lambda;
     const double det = a11*a22 - a12*a21;
+
     // det should be > 0 with damping still guard
     if(std::abs(det) < 1e-12) {
       std::cerr << "Determinant too small: " << det << "\n";
     }
+
     const double inv11 = a22 / det;
     const double inv12 = -a12 / det;
     const double inv21 = -a21 / det;
@@ -121,9 +136,43 @@ int main() {
     const double y1 = inv11*vx + inv12*vy;
     const double y2 = inv21*vx + inv22*vy;
 
-    // w_d = J^T * y
-    const double w1d = J.j11*y1 + J.j21*y2;
-    const double w2d = J.j12*y1 + J.j22*y2;
+    // w_task = J^T * y
+    const double w1_task = J.j11*y1 + J.j21*y2;
+    const double w2_task = J.j12*y1 + J.j22*y2;
+
+    // Build J+ explicitly: Jplus = J^T * inv(A)
+    // inv(A) = [inv11 inv12; inv21 inv22]
+    const double jp11 = J.j11*inv11 + J.j21*inv21;
+    const double jp12 = J.j11*inv12 + J.j21*inv22;
+    const double jp21 = J.j12*inv11 + J.j22*inv21;
+    const double jp22 = J.j12*inv12 + J.j22*inv22;
+
+    // Compute M = Jplus * J (2x2)
+    const double m11 = jp11*J.j11 + jp12*J.j21;
+    const double m12 = jp11*J.j12 + jp12*J.j22;
+    const double m21 = jp21*J.j11 + jp22*J.j21;
+    const double m22 = jp12*J.j12 + jp22*J.j22;
+
+    // P = I - M
+    const double p11 = 1.0 - m11;
+    const double p12 = 0.0 - m12;
+    const double p21 = 0.0 - m21;
+    const double p22 = 1.0 - m22;
+
+    // Nullspace posture velocity: w_ns_raw = k_ns * (theta0 - thetha)
+    const double e_th1 = wrap_pi(th1_0 - arm.th1);
+    const double e_th2 = wrap_pi(th2_0 - arm.th2);
+
+    const double w1_ns_raw = k_ns * e_th1;
+    const double w2_ns_raw = k_ns * e_th2;
+
+    // Project into nullspace w_ns = P * w_ns_raw
+    const double w1_ns = p11*w1_ns_raw + p12*w2_ns_raw;
+    const double w2_ns = p21*w1_ns_raw + p22*w2_ns_raw;
+
+    // Total desired joint rates
+    const double w1d = w1_task + w1_ns;
+    const double w2d = w2_task + w2_ns;
 
     // Velocity servo torque (simple, stable)
     const double tau1 = k_v * (w1d - arm.w1);
@@ -143,8 +192,8 @@ int main() {
     }
 
     arm.step(tau1s, tau2s, clk.dt);
-    log.write_row({clk.t, arm.th1, arm.th2, arm.w1, arm.w2, ee.x, ee.y, xt, yt, ex, ey, err,
-                    w1d, w2d, tau1s, tau2s});
+    log.write_row({clk.t, arm.th1, arm.th2, arm.w1, arm.w2, ee.x, ee.y, xt, yt, err,
+                    w1_task, w2_task, w1_ns, w2_ns, w1d, w2d, tau1s, tau2s});
     clk.tick();
   }
 
