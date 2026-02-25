@@ -71,7 +71,7 @@ int main() {
 
   // Nullspace posture target and gain
   const double th1_0 = 0.6, th2_0 = -0.4, th3_0 = 0.2;
-  const double k_ns = 0.04; // nullspace posture bias
+  const double k_ns = 0.10; // nullspace posture bias
 
   // Torque saturation
   const double tau_lim = 80.0;
@@ -106,6 +106,11 @@ int main() {
     const double ey = yt - ee.y;
     const double err = std::sqrt(norm2(ex, ey));
     max_err = std::max(max_err, err);
+
+    // Gate
+    const double err_gate = 0.08; // meters
+    double g = 1.0 - (err / err_gate);
+    g = std::clamp(g, 0.0, 1.0);
 
     if (clk.t >= 2.0) {
       sum_err_steady += err;
@@ -194,9 +199,9 @@ int main() {
     sum_posture += posture_err;
     ++cnt_posture;
 
-    const double w1_ns_raw = k_ns * e1;
-    const double w2_ns_raw = k_ns * e2;
-    const double w3_ns_raw = k_ns * e3;
+    const double w1_ns_raw = g * k_ns * e1;
+    const double w2_ns_raw = g * k_ns * e2;
+    const double w3_ns_raw = g * k_ns * e3;
 
     // Project into nullspace w_ns = P * w_ns_raw
     const double w1_ns = p11*w1_ns_raw + p12*w2_ns_raw + p13*w3_ns_raw;
