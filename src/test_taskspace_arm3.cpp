@@ -1,0 +1,241 @@
+#include "sim_clock.h"
+#include "csv_logger.h"
+#include "arm3.h"
+#include "arm2.h"
+#include "jacobian3.h"
+#include <iostream>
+#include <cmath>
+#include <algorithm>
+#include <cstdint>
+
+static double wrap_pi(double a) {
+  const double pi = 3.14159265358979323846;
+  const double two_pi = 2.0 * pi;
+  a = fmod(a + pi, two_pi);
+  if (a < 0) a += two_pi;
+  return a - pi;
+}
+
+
+static double norm2(double x, double y){
+  return x*x + y*y;
+}
+
+int main() {
+  SimClock clk(0.001);
+
+  Arm3 arm;
+  arm.L1 = 1.0, arm.L2 = 0.7, arm.L3 = 0.4;
+  arm.th1 = 0.6, arm.th2 = -0.4, arm.th3 = 0.2;
+  arm.w1 = arm.w2 = arm.w3 = 0.0;
+  arm.b1 = arm.b2 = arm.b3 = 0.3;
+
+  // Circle target
+  const double cx = 1.1, cy = 0.2, R = 0.15;
+  const double f = 0.25;
+  const double w = 2.0 * 3.14159265358979323846 * f;
+
+  // Initialize near target at t=0 using Arm2 IK on equivalent 2-link (L1, L2 + L3)
+  {
+    const Vec2 target0{ cx + R * std::cos(0.0), cy + R * std::sin(0.0) }; // at t=0: cos=1, sin=0
+
+    Arm2 a2;
+    a2.L1 = arm.L1;
+    a2.L2 = arm.L2 + arm.L3;
+    double th1d = 0.0, th2d = 0.0;
+    // pick one branch; nearest-to-(current) selection also OK
+    if (!a2.ik(target0, true, th1d, th2d)) {
+        if (!a2.ik(target0, false, th1d, th2d)) {
+            std::cerr << "Initial target unreachable.\n";
+            return 1;
+        }
+    }
+
+    arm.th1 = th1d;
+    arm.th2 = th2d;
+    arm.th3 = 0.0;
+    arm.w1 = arm.w2 = arm.w3 = 0.0;
+  }
+
+
+  // Task space PD -> desired end-effector velocity
+  const double k_task_p = 5.0;
+  const double k_task_d = 0.3;
+  const double v_max    = 1.0;
+
+  // DLS damping
+  const double lambda = 0.12;
+
+  // Joint velocity servo (w_d -> tau)
+  const double k_v = 14.0;
+
+  // Nullspace posture target and gain
+  const double th1_0 = 0.6, th2_0 = -0.4, th3_0 = 0.2;
+  const double k_ns = 0.0; // temporarily disable nullspace bias
+
+  // Torque saturation
+  const double tau_lim = 80.0;
+
+  CsvLogger log("arm3_taskspace_ns.csv");
+  log.write_header({"t",
+    "th1", "th2","th3",
+    "w1", "w2","w3",
+    "x", "y",
+    "xt", "yt",
+    "err",
+    "w1_task", "w2_task", "w3_task",
+    "w1_ns","w2_ns", "w3_ns",
+    "w1d", "w2d", "w3d",
+    "tau1", "tau2", "tau3"});
+
+  double max_err = 0.0;
+  double sum_err_steady = 0.0;
+  std::uint64_t cnt_steady = 0;
+  double max_err_steady = 0.0;
+
+  std::uint64_t sat1 = 0, sat2 = 0, sat3 = 0, N = 0;
+
+  while(clk.t < 10.0) {
+    const double xt = cx + R * std::cos(w * clk.t);
+    const double yt = cy + R * std::sin(w * clk.t);
+
+    const Vec2 ee = arm.fk();
+    const double ex = xt - ee.x;
+    const double ey = yt - ee.y;
+    const double err = std::sqrt(norm2(ex, ey));
+    max_err = std::max(max_err, err);
+
+    if (clk.t >= 2.0) {
+      sum_err_steady += err;
+      ++cnt_steady;
+      max_err_steady = std::max(max_err_steady, err);
+    }
+    // Jacobian
+    const J3 J = jacobian(arm);
+
+    // Current end-effector velocity v_cur = J * w
+    const double vx_cur = J.j11 * arm.w1 + J.j12 * arm.w2 + J.j13 * arm.w3;
+    const double vy_cur = J.j21 * arm.w1 + J.j22 * arm.w2 + J.j23 * arm.w3;
+
+    // Desired task velocity v = Kp*e - Kd*v_cur (capped)
+    double vx = k_task_p * ex - k_task_d * vx_cur;
+    double vy = k_task_p * ey - k_task_d * vy_cur;
+    const double vmag = std::sqrt(norm2(vx, vy));
+    if (vmag > v_max && vmag > 0.0){
+      const double s = v_max / vmag;
+      vx *= s;
+      vy *= s;
+    }
+
+    // Damped least squares
+    // w_task = J^T (J J^T + λ^2 I)^-1 v
+    // Compute A = J J^T + λ^2 I is (2x2)
+    const double a11 = J.j11*J.j11 + J.j12*J.j12 + J.j13*J.j13 + lambda*lambda;
+    const double a12 = J.j11*J.j21 + J.j12*J.j22 + J.j13*J.j23;
+    const double a21 = a12;
+    const double a22 = J.j21*J.j21 + J.j22*J.j22 + J.j23*J.j23 + lambda*lambda;
+
+    const double det = a11*a22 - a12*a21;
+    // det should be > 0 with damping still guard
+    if(std::abs(det) < 1e-12) {
+      std::cerr << "Determinant too small: " << det << "\n";
+    }
+
+    const double inv11 = a22 / det;
+    const double inv12 = -a12 / det;
+    const double inv21 = -a21 / det;
+    const double inv22 = a11 / det;
+
+    // y = inv(A) * v
+    const double y1 = inv11*vx + inv12*vy;
+    const double y2 = inv21*vx + inv22*vy;
+
+    // w_task = J^T * y
+    const double w1_task = J.j11*y1 + J.j21*y2;
+    const double w2_task = J.j12*y1 + J.j22*y2;
+    const double w3_task = J.j13*y1 + J.j23*y2;
+
+    // Build J+ explicitly: Jplus = J^T * inv(A)
+    // inv(A) = [inv11 inv12; inv21 inv22]
+    const double jp11 = J.j11*inv11 + J.j21*inv21;
+    const double jp12 = J.j11*inv12 + J.j21*inv22;
+    const double jp21 = J.j12*inv11 + J.j22*inv21;
+    const double jp22 = J.j12*inv12 + J.j22*inv22;
+    const double jp31 = J.j13*inv11 + J.j23*inv22;
+    const double jp32 = J.j13*inv11 + J.j23*inv22;
+
+
+    // Compute M = Jplus * J (3x3)
+    const double m11 = jp11*J.j11 + jp12*J.j21;
+    const double m12 = jp11*J.j12 + jp12*J.j22;
+    const double m13 = jp11*J.j13 + jp12*J.j23;
+
+    const double m21 = jp21*J.j11 + jp22*J.j21;
+    const double m22 = jp12*J.j12 + jp22*J.j22;
+    const double m23 = jp21*J.j11 + jp22*J.j23;
+
+    const double m31 = jp31*J.j11 + jp32*J.j21;
+    const double m32 = jp31*J.j12 + jp32*J.j22;
+    const double m33 = jp31*J.j13 + jp32*J.j23;
+
+    // P = I - M
+    const double p11 = 1.0 - m11, p12 = 0.0 - m12, p13 = 0.0 - m13;
+    const double p21 = 0.0 - m21, p22 = 1.0 - m22, p23 = 0.0 - m23;
+    const double p31 = 0.0 - m31, p32 = 0.0 - m23, p33 = 1.0 - m33;
+
+    // Nullspace posture velocity
+    const double e1 = wrap_pi(th1_0 - arm.th1);
+    const double e2 = wrap_pi(th2_0 - arm.th2);
+    const double e3 = wrap_pi(th3_0 - arm.th3);
+
+    const double w1_ns_raw = k_ns * e1;
+    const double w2_ns_raw = k_ns * e2;
+    const double w3_ns_raw = k_ns * e3;
+
+    // Project into nullspace w_ns = P * w_ns_raw
+    const double w1_ns = p11*w1_ns_raw + p12*w2_ns_raw + p13*w3_ns_raw;
+    const double w2_ns = p21*w1_ns_raw + p22*w2_ns_raw + p23*w3_ns_raw;
+    const double w3_ns = p31*w1_ns_raw + p32*w2_ns_raw + p33*w3_ns_raw;
+
+    // Total desired joint rates
+    const double w1d = w1_task + w1_ns;
+    const double w2d = w2_task + w2_ns;
+    const double w3d = w3_task + w3_ns;
+
+    // Velocity servo torque (simple, stable)
+    const double tau1 = k_v * (w1d - arm.w1);
+    const double tau2 = k_v * (w2d - arm.w2);
+    const double tau3 = k_v * (w3d - arm.w3);
+
+    const double tau1s = std::clamp(tau1, -tau_lim, tau_lim);
+    const double tau2s = std::clamp(tau2, -tau_lim, tau_lim);
+    const double tau3s = std::clamp(tau3, -tau_lim, tau_lim);
+
+    if (tau1s != tau1) ++sat1;
+    if (tau2s != tau2) ++sat2;
+    if (tau3s != tau3) ++sat3;
+    ++N;
+
+    arm.step(tau1s, tau2s, tau3s, clk.dt);
+    log.write_row({clk.t, arm.th1, arm.th2, arm.th3, arm.w1, arm.w2, arm.w3, ee.x, ee.y,
+     xt, yt, err,
+                    w1_task, w2_task, w3_task,
+                    w1_ns, w2_ns, w3_ns,
+                    w1d, w2d, w3d,
+                    tau1s, tau2s, tau3s});
+    clk.tick();
+  }
+
+  std::cout << "Done. Wrote arm3_taskspace.csv\n";
+  std::cout << "max_err=" << max_err << "\n";
+
+  if (cnt_steady > 0) {
+    std::cout << "mean_err_steady=" << (sum_err_steady / (double)cnt_steady) << "\n";
+    std::cout << "max_err_steady=" << max_err_steady << "\n";
+  }
+
+  std::cout << "sat1=" << (100.0 * sat1 / (double)N) << "% "
+            << "sat2=" << (100.0 * sat2 / (double)N) << "%"
+          << "sat3=" << (100.0 * sat3 / (double)N) << "%\n";
+  return 0;
+}
