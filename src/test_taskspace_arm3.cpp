@@ -73,6 +73,8 @@ int main() {
   const double th1_0 = 0.6, th2_0 = -0.4, th3_0 = 0.2;
   const double k_ns = 0.06; // nullspace posture bias
 
+  const double k_w = 60.0;  // acceleration-level velocity tracking gain (try 40–120)
+
   // Torque saturation
   const double tau_lim = 80.0;
 
@@ -96,6 +98,9 @@ int main() {
   std::uint64_t cnt_posture = 0;
 
   std::uint64_t sat1 = 0, sat2 = 0, sat3 = 0, N = 0;
+
+  double w1d_prev = 0.0, w2d_prev = 0.0, w3d_prev = 0.0;
+  bool has_prev_wd = false;
 
   while(clk.t < 10.0) {
     const double xt = cx + R * std::cos(w * clk.t);
@@ -216,10 +221,27 @@ int main() {
     const double w2d = w2_task + w2_ns;
     const double w3d = w3_task + w3_ns;
 
-    // Velocity servo torque (simple, stable)
-    const double tau1 = k_v * (w1d - arm.w1);
-    const double tau2 = k_v * (w2d - arm.w2);
-    const double tau3 = k_v * (w3d - arm.w3);
+    // Estimate desired joint accelerations (finite difference)
+    double w1d_dot = 0.0, w2d_dot = 0.0, w3d_dot = 0.0;
+    if (has_prev_wd){
+      w1d_dot = (w1d - w1d_prev) / clk.dt;
+      w2d_dot = (w2d - w2d_prev) / clk.dt;
+      w3d_dot = (w3d - w3d_prev) / clk.dt;
+    }
+
+    // Acceleration command: wdot_cmd = wdot_d + k_w*(w_d - w)
+    const double a1_cmd = w1d_dot + k_w * (w1d - arm.w1);
+    const double a2_cmd = w2d_dot + k_w * (w2d - arm.w2);
+    const double a3_cmd = w3d_dot + k_w * (w3d - arm.w3);
+
+    // Computed torque: tau= a_cmd + b*w
+    const double tau1 = a1_cmd + arm.b1 * arm.w1;
+    const double tau2 = a2_cmd + arm.b2 * arm.w2;
+    const double tau3 = a3_cmd + arm.b3 * arm.w3;
+
+    // Update prev desired rates
+    w1d_prev = w1d; w2d_prev = w2d; w3d_prev = w3d;
+    has_prev_wd = true;
 
     const double tau1s = std::clamp(tau1, -tau_lim, tau_lim);
     const double tau2s = std::clamp(tau2, -tau_lim, tau_lim);
