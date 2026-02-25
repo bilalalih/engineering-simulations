@@ -71,7 +71,7 @@ int main() {
 
   // Nullspace posture target and gain
   const double th1_0 = 0.6, th2_0 = -0.4, th3_0 = 0.2;
-  const double k_ns = 0.0; // temporarily disable nullspace bias
+  const double k_ns = 0.04; // nullspace posture bias
 
   // Torque saturation
   const double tau_lim = 80.0;
@@ -92,6 +92,8 @@ int main() {
   double sum_err_steady = 0.0;
   std::uint64_t cnt_steady = 0;
   double max_err_steady = 0.0;
+  double sum_posture = 0.0;
+  std::uint64_t cnt_posture = 0;
 
   std::uint64_t sat1 = 0, sat2 = 0, sat3 = 0, N = 0;
 
@@ -187,6 +189,10 @@ int main() {
     const double e1 = wrap_pi(th1_0 - arm.th1);
     const double e2 = wrap_pi(th2_0 - arm.th2);
     const double e3 = wrap_pi(th3_0 - arm.th3);
+    const double posture_err = std::sqrt(e1*e1 + e2*e2 + e3*e3);
+
+    sum_posture += posture_err;
+    ++cnt_posture;
 
     const double w1_ns_raw = k_ns * e1;
     const double w2_ns_raw = k_ns * e2;
@@ -237,5 +243,8 @@ int main() {
   std::cout << "sat1=" << (100.0 * sat1 / (double)N) << "% "
             << "sat2=" << (100.0 * sat2 / (double)N) << "%"
           << "sat3=" << (100.0 * sat3 / (double)N) << "%\n";
+
+  std::cout << "mean_posture_err_steady=" << (sum_posture / (double)cnt_posture) << "\n";
+
   return 0;
 }
