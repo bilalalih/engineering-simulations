@@ -59,7 +59,7 @@ int main() {
 
 
   // Task space PD -> desired end-effector velocity
-  const double k_task_p = 4.0;
+  const double k_task_p = 5.0;
   const double k_task_d = 0.3;
   const double v_max    = 1.0;
 
@@ -71,7 +71,7 @@ int main() {
 
   // Nullspace posture target and gain
   const double th1_0 = 0.6, th2_0 = -0.4, th3_0 = 0.2;
-  const double k_ns = 0.10; // nullspace posture bias
+  const double k_ns = 0.06; // nullspace posture bias
 
   // Torque saturation
   const double tau_lim = 80.0;
