@@ -59,7 +59,7 @@ int main() {
 
 
   // Task space PD -> desired end-effector velocity
-  const double k_task_p = 5.0;
+  const double k_task_p = 4.0;
   const double k_task_d = 0.3;
   const double v_max    = 1.0;
 
@@ -108,9 +108,12 @@ int main() {
     max_err = std::max(max_err, err);
 
     // Gate
-    const double err_gate = 0.08; // meters
-    double g = 1.0 - (err / err_gate);
-    g = std::clamp(g, 0.0, 1.0);
+    const double err_on  = 0.10; // start enabling
+    const double err_off = 0.20; // fully disable above this
+
+    double g = 1.0;
+    if (err >= err_off) g = 0.0;
+    else if (err > err_on) g = (err_off - err) / (err_off - err_on); // linear ramp
 
     if (clk.t >= 2.0) {
       sum_err_steady += err;
