@@ -83,8 +83,9 @@ int main() {
     "th1", "th2","th3",
     "w1", "w2","w3",
     "x", "y",
-    "xt", "yt",
-    "err",
+    "xt", "yt", "err",
+    "vx_cur", "vy_cur",
+    "vxff", "vyff",
     "w1_task", "w2_task", "w3_task",
     "w1_ns","w2_ns", "w3_ns",
     "w1d", "w2d", "w3d",
@@ -105,6 +106,10 @@ int main() {
   while(clk.t < 10.0) {
     const double xt = cx + R * std::cos(w * clk.t);
     const double yt = cy + R * std::sin(w * clk.t);
+
+    // circle target velocity (feedforward)
+    const double vxff = -R * w * std::sin(w * clk.t);
+    const double vyff = R * w * std::cos(w * clk.t);
 
     const Vec2 ee = arm.fk();
     const double ex = xt - ee.x;
@@ -133,8 +138,8 @@ int main() {
     const double vy_cur = J.j21 * arm.w1 + J.j22 * arm.w2 + J.j23 * arm.w3;
 
     // Desired task velocity v = Kp*e - Kd*v_cur (capped)
-    double vx = k_task_p * ex - k_task_d * vx_cur;
-    double vy = k_task_p * ey - k_task_d * vy_cur;
+    double vx = vxff + k_task_p * ex - k_task_d * (vx_cur - vyff);
+    double vy = vyff + k_task_p * ey - k_task_d * (vy_cur - vyff);
     const double vmag = std::sqrt(norm2(vx, vy));
     if (vmag > v_max && vmag > 0.0){
       const double s = v_max / vmag;
@@ -255,6 +260,8 @@ int main() {
     arm.step(tau1s, tau2s, tau3s, clk.dt);
     log.write_row({clk.t, arm.th1, arm.th2, arm.th3, arm.w1, arm.w2, arm.w3, ee.x, ee.y,
      xt, yt, err,
+     vx_cur, vy_cur,
+     vxff, vyff,
                     w1_task, w2_task, w3_task,
                     w1_ns, w2_ns, w3_ns,
                     w1d, w2d, w3d,
