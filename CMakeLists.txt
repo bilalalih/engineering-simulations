@@ -59,3 +59,9 @@ add_executable(test_taskspace_arm3
     src/arm2.cpp
     src/jacobian3.cpp
 )
+
+add_executable(test_jacobian_arm3
+    src/test_jacobian_arm3.cpp
+    src/vec2.cpp
+    src/arm3.cpp
+    src/jacobian3.cpp)
