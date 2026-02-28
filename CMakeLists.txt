@@ -64,4 +64,12 @@ add_executable(test_jacobian_arm3
     src/test_jacobian_arm3.cpp
     src/vec2.cpp
     src/arm3.cpp
-    src/jacobian3.cpp)
+    src/jacobian3.cpp
+)
+
+add_executable(test_dls_map_arm3
+    src/test_dls_map_arm3.cpp
+    src/vec2.cpp
+    src/arm3.cpp
+    src/jacobian3.cpp
+)
