@@ -31,7 +31,7 @@ int main() {
   arm.b1 = arm.b2 = arm.b3 = 0.3;
 
   // Circle target
-  const double cx = 1.1, cy = 0.2, R = 0.15;
+  const double cx = 1.95, cy = 0.00, R = 0.12;
   const double f = 0.25;
   const double w = 2.0 * 3.14159265358979323846 * f;
 
@@ -63,8 +63,10 @@ int main() {
   const double k_task_d = 0.3;
   const double v_max    = 1.0;
 
-  // DLS damping
-  const double lambda = 0.12;
+  // Adaptive damping parameters
+  const double lambda_min = 0.02; // baseline damping
+  const double lambda_max = 0.40; // safety damping cap
+  const double sigma0_sq = 0.02;  // threshold on sigma_min^2 where damping ramps up
 
   // Joint velocity servo (w_d -> tau)
   const double k_v = 14.0;
@@ -84,6 +86,7 @@ int main() {
     "w1", "w2","w3",
     "x", "y",
     "xt", "yt", "err",
+    "lambda", "sigma_min_sq",
     "vx_cur", "vy_cur",
     "vxff", "vyff",
     "w1_task", "w2_task", "w3_task",
@@ -147,19 +150,39 @@ int main() {
       vy *= s;
     }
 
-    // Damped least squares
-    // w_task = J^T (J J^T + λ^2 I)^-1 v
-    // Compute A = J J^T + λ^2 I is (2x2)
-    const double a11 = J.j11*J.j11 + J.j12*J.j12 + J.j13*J.j13 + lambda*lambda;
-    const double a12 = J.j11*J.j21 + J.j12*J.j22 + J.j13*J.j23;
-    const double a21 = a12;
-    const double a22 = J.j21*J.j21 + J.j22*J.j22 + J.j23*J.j23 + lambda*lambda;
+    // JJ^T (2x2) without damping
+    const double jj11 = J.j11*J.j11 + J.j12*J.j12 + J.j13*J.j13;
+    const double jj12 = J.j11*J.j21 + J.j12*J.j22 + J.j13*J.j23;
+    const double jj21 = jj12;
+    const double jj22 = J.j21*J.j21 + J.j22*J.j22 + J.j23*J.j23;
 
-    const double det = a11*a22 - a12*a21;
-    // det should be > 0 with damping still guard
+    // Eigenvalues of 2x2 SPD matrix JJ^T give sigma^2
+    const double tr = jj11 + jj22;
+    const double det = jj11*jj22 - jj12*jj21;
+    // det guard
     if(std::abs(det) < 1e-12) {
       std::cerr << "Determinant too small: " << det << "\n";
     }
+    // Numerical guard
+    const double disc = std::max(0.0, tr*tr - 4.0*det);
+    const double sqrt_disc = std::sqrt(disc);
+
+    // sigma_min^2 = 0.5*(tr - sqrt(tr^2 - 4*det))
+    const double sigma_min_sq = 0.5 * (tr - sqrt_disc);
+
+    // Adaptive lambda: ramp up when sigma_min^2 drops below sigma0_sq
+    double lambda = lambda_min;
+    if(sigma_min_sq < sigma0_sq) {
+      const double r = (sigma0_sq - sigma_min_sq) / sigma0_sq; // in [0, 1+] ideally
+      const double lam = lambda_min + (lambda_max - lambda_min) * std::clamp(r, 0.0, 1.0);
+      lambda = lam;
+    }
+
+    // A = JJ^T + λ^2 I
+    const double a11 = jj11 + lambda*lambda;
+    const double a12 = jj12;
+    const double a21 = jj21;
+    const double a22 = jj22 + lambda*lambda;
 
     const double inv11 = a22 / det;
     const double inv12 = -a12 / det;
@@ -260,6 +283,7 @@ int main() {
     arm.step(tau1s, tau2s, tau3s, clk.dt);
     log.write_row({clk.t, arm.th1, arm.th2, arm.th3, arm.w1, arm.w2, arm.w3, ee.x, ee.y,
      xt, yt, err,
+     lambda, sigma_min_sq,
      vx_cur, vy_cur,
      vxff, vyff,
                     w1_task, w2_task, w3_task,
