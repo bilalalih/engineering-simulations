@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(RoboticsSim)
+include(CTest)
+enable_testing()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,6 +17,7 @@ add_executable(test_math
     src/mat2.cpp
     src/vec2.cpp
 )
+add_test(NAME math COMMAND test_math)
 
 add_executable(test_sim
     src/test_sim.cpp
@@ -59,6 +62,7 @@ add_executable(test_taskspace_arm3
     src/arm2.cpp
     src/jacobian3.cpp
 )
+add_test(NAME taskspace_3d COMMAND test_taskspace_arm3)
 
 add_executable(test_jacobian_arm3
     src/test_jacobian_arm3.cpp
@@ -66,6 +70,7 @@ add_executable(test_jacobian_arm3
     src/arm3.cpp
     src/jacobian3.cpp
 )
+add_test(NAME jacobian_arm3 COMMAND test_jacobian_arm3)
 
 add_executable(test_dls_map_arm3
     src/test_dls_map_arm3.cpp
@@ -73,6 +78,7 @@ add_executable(test_dls_map_arm3
     src/arm3.cpp
     src/jacobian3.cpp
 )
+add_test(NAME dls_map_arm3 COMMAND test_dls_map_arm3)
 
 add_executable(test_dls_singularity_arm3
     src/test_dls_singularity_arm3.cpp
@@ -80,6 +86,7 @@ add_executable(test_dls_singularity_arm3
     src/arm3.cpp
     src/jacobian3.cpp
 )
+add_test(NAME dls_singularity_arm3 COMMAND test_dls_singularity_arm3)
 
 add_executable(test_regression_circle_arm3
     src/test_regression_circle_arm3.cpp
@@ -88,3 +95,4 @@ add_executable(test_regression_circle_arm3
     src/arm3.cpp
     src/jacobian3.cpp
 )
+add_test(NAME regression_circle_arm3 COMMAND test_regression_circle_arm3)

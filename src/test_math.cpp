@@ -53,6 +53,9 @@ int main() {
     rc |= require(std::fabs(out.x) < 1e-9 && approx(out.y, 1.0, 1e-9), "Rotation 90deg");
   }
 
-  if (rc == 0) std::cout << "All math tests PASSED. \n";
+  if (rc == 0) {
+    std::cout << "All math tests PASSED. \n";
+    return 0;
+  }
   return rc;
 }
