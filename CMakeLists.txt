@@ -96,3 +96,12 @@ add_executable(test_regression_circle_arm3
     src/jacobian3.cpp
 )
 add_test(NAME regression_circle_arm3 COMMAND test_regression_circle_arm3)
+
+add_executable(test_regression_circle_arm3_hard
+    src/test_regression_circle_arm3_hard.cpp
+    src/sim_clock.cpp
+    src/vec2.cpp
+    src/arm3.cpp
+    src/jacobian3.cpp
+)
+add_test(NAME regression_circle_arm3_hard COMMAND test_regression_circle_arm3_hard)
