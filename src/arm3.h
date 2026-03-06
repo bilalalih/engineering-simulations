@@ -14,4 +14,5 @@ struct Arm3 {
   // th'' = tau - b*w, semi-implicit Euler
 
   void step(double tau1, double tau2, double tau3, double dt);
+  void inertia(double M[3][3]) const;
 };
