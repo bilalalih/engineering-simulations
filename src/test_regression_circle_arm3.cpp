@@ -46,7 +46,7 @@ int main() {
   const double err_off = 0.20;
 
   // Torque limit
-  const double tau_lim = 80.0;
+  const double tau_lim = 200.0;
 
   // Initialize near t=0 circle target using Arm2-equivalent (L2+L3)
   {
@@ -198,9 +198,12 @@ int main() {
     double M[3][3];
     arm.inertia(M);
 
-    const double tau1 = M[0][0] * a1_cmd + M[0][1] * a2_cmd + M[0][2] * a3_cmd + arm.b1 * arm.w1;
-    const double tau2 = M[1][0] * a1_cmd + M[1][1] * a2_cmd + M[1][2] * a3_cmd + arm.b2 * arm.w2;
-    const double tau3 = M[2][0] * a1_cmd + M[2][1] * a2_cmd + M[2][2] * a3_cmd + arm.b3 * arm.w3;
+    double h[3];
+    arm.bias(h);
+
+    const double tau1 = M[0][0] * a1_cmd + M[0][1] * a2_cmd + M[0][2] * a3_cmd + h[0] + arm.b1 * arm.w1;
+    const double tau2 = M[1][0] * a1_cmd + M[1][1] * a2_cmd + M[1][2] * a3_cmd + h[1] + arm.b2 * arm.w2;
+    const double tau3 = M[2][0] * a1_cmd + M[2][1] * a2_cmd + M[2][2] * a3_cmd + h[2] + arm.b3 * arm.w3;
 
     const double tau1s = std::clamp(tau1, -tau_lim, tau_lim);
     const double tau2s = std::clamp(tau2, -tau_lim, tau_lim);
@@ -229,9 +232,9 @@ int main() {
   std::cout << "sat1=" << sat1_pct << "% sat2=" << sat2_pct << "% sat3=" << sat3_pct << "%\n";
 
   // Regression thresholds (loose but meaningful)
-  const double TH_mean = 0.040; // should be <= ~0.043 in your best run
-  const double TH_max = 0.100; // should be <= ~0.061 in your best run
-  const double TH_sat = 8.0; // percent
+  const double TH_mean = 0.035; // should be <= ~0.043 in your best run
+  const double TH_max = 0.080; // should be <= ~0.061 in your best run
+  const double TH_sat = 5.0; // percent
 
   int fails = 0;
   if (!(mean_err_steady <= TH_mean)) {
