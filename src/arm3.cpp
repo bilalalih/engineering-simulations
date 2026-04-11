@@ -51,6 +51,61 @@ void Arm3::inertia(double M[3][3]) const
   M[2][0] = a13, M[2][1] = a23, M[2][2] = a33;
 }
 
+void inertia_fd(const Arm3& arm, double dM[3][3][3], double eps = 1e-6)
+{
+  Arm3 a = arm;
+
+  double M0[3][3];
+  a.inertia(M0);
+
+  // k = 0 (th1)
+  a = arm; a.th1 += eps;
+  double M1[3][3];
+  a.inertia(M1);
+
+  // k = 1 (th2)
+  a = arm; a.th2 += eps;
+  double M2[3][3];
+  a.inertia(M2);
+
+  // k = 2 (th3)
+  a = arm; a.th3 += eps;
+  double M3[3][3];
+  a.inertia(M3);
+
+  for (int i = 0; i < 3; i++)
+  {
+    for (int j = 0; j < 3; j++)
+    {
+      dM[0][i][j] = (M1[i][j] - M0[i][j]) / eps;
+      dM[1][i][j] = (M2[i][j] - M0[i][j]) / eps;
+      dM[2][i][j] = (M3[i][j] - M0[i][j]) / eps;
+    }
+  }
+}
+
+void coriolis_matrix(const Arm3& arm, double C[3][3])
+{
+  double dM[3][3][3];
+  inertia_fd(arm, dM);
+
+  const double w[3] = {arm.w1, arm.w2, arm.w3};
+
+  for (int i = 0; i < 3; i++)
+  {
+    for (int j = 0; j < 3; j++)
+    {
+      double cij = 0.0;
+      for (int k = 0; k < 3; k++)
+      {
+        const double term = dM[k][i][j] + dM[j][i][k] - dM[i][j][k];
+        cij += 0.5 * term * w[k];
+      }
+      C[i][j] = cij;
+    }
+  }
+}
+
 void Arm3::bias(double h[3]) const
 {
   // Minimal physically-motivated bias vector:
@@ -74,25 +129,19 @@ void Arm3::bias(double h[3]) const
 
   const double g3 = (m3*lc3) * g * std::sin(a3);
 
-  // Minimal Coriolis/centrifugal terms
-  const double c12 = (m2*L1*lc2 + m3*L1*L2) * s2;
-  const double c13 = (m3*L1*lc3) * s23;
-  const double c23 = (m3*L2*lc3) * s3;
+  // Coriolis
+  double C[3][3];
+  coriolis_matrix(*this, C);
 
-  const double h1_c = -c12 * (2.0*w1*w2 + w2*w2)
-                      -c13 * (2.0*w1*w3 + 2.0*w2*w3 + w3*w3)
-                      -c23 * (2.0*w1*w3 + 2.0*w2*w3 + w3*w3);
+  const double w[3] = {w1, w2, w3};
 
-  const double h2_c = c12 * w1*w1
-                      -c23 * (2.0*w2*w3 + w3*w3)
-                      +c13 * w1*w1;
+  const double c1 = C[0][0]*w[0] + C[0][1]*w[1] + C[0][2]*w[2];
+  const double c2 = C[1][0]*w[0] + C[1][1]*w[1] + C[1][2]*w[2];
+  const double c3 = C[2][0]*w[0] + C[2][1]*w[1] + C[2][2]*w[2];
 
-  const double h3_c = c13 * w1*w1
-                      +c23 * (w1 + w2)*(w1 + w2);
-
-  h[0] = h1_c + g1;
-  h[1] = h2_c + g2;
-  h[2] = h3_c + g3;
+  h[0] = c1 + g1;
+  h[1] = c2 + g2;
+  h[2] = c3 + g3;
 }
 
 
