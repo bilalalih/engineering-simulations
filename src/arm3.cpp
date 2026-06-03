@@ -12,6 +12,25 @@ Vec2 Arm3::fk() const
   return {x, y};
 }
 
+void Arm3::jacobian(double J[2][3]) const
+{
+  const double a1 = th1;
+  const double a2 = th1 + th2;
+  const double a3 = th1 + th2 + th3;
+
+  const double s1 = std::sin(a1), c1 = std::cos(a1);
+  const double s2 = std::sin(a2), c2 = std::cos(a2);
+  const double s3 = std::sin(a3), c3 = std::cos(a3);
+
+  J[0][0] = -L1*s1 - L2*s2 - L3*s3;
+  J[0][1] = -L2*s2 - L3*s3;
+  J[0][2] = -L3*s3;
+
+  J[1][0] = L1*c1 + L2*c2 + L3*c3;
+  J[1][1] = L2*c2 + L3*c3;
+  J[1][2] = L3*c3;
+}
+
 void Arm3::inertia(double M[3][3]) const
 {
   const double c2 = std::cos(th2);

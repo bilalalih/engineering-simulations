@@ -28,4 +28,7 @@ struct Arm3 {
 
   // Step dynamics
   void step(double tau1, double tau2, double tau3, double dt);
+
+  // Jacobian
+  void jacobian(double J[2][3]) const;
 };

@@ -24,6 +24,17 @@ int main() {
   arm.L1 = 1.0; arm.L2 = 0.7; arm.L3 = 0.4;
   arm.b1 = arm.b2 = arm.b3 = 0.3;
 
+  // Model
+  Arm3 model = arm;
+
+  model.m1 *= 1.2;
+  model.m2 *= 0.8;
+  model.m3 *= 1.3;
+
+  model.I1 *= 1.1;
+  model.I2 *= 0.9;
+  model.I3 *= 1.2;
+
   // Circle
   const double cx = 1.1, cy = 0.2, R = 0.15;
   const double f = 0.25;
@@ -36,8 +47,8 @@ int main() {
 
   const double lambda = 0.15;
 
-  // Computed torque layer
-  const double k_w = 30.0;
+  // PD acceleration command terms
+  const double k_w = 15.0;
 
   // Nullspace posture + gating (balanced)
   const double th1_0 = 0.6, th2_0 = -0.4, th3_0 = 0.2;
@@ -62,6 +73,7 @@ int main() {
     arm.w1 = arm.w2 = arm.w3 = 0.0;
   }
 
+  double th1_d = arm.th1, th2_d = arm.th2, th3_d = arm.th3;
   // For computed torque derivative
   double w1d_prev = 0.0, w2d_prev = 0.0, w3d_prev = 0.0;
   bool has_prev_wd = false;
@@ -161,13 +173,13 @@ int main() {
     if (err >= err_off) g = 0.0;
     else if (err > err_on) g = (err_off - err) / (err_off - err_on);
 
-    const double e1 = wrap_pi(th1_0 - arm.th1);
-    const double e2 = wrap_pi(th2_0 - arm.th2);
-    const double e3 = wrap_pi(th3_0 - arm.th3);
+    const double e1_post = wrap_pi(th1_0 - arm.th1);
+    const double e2_post = wrap_pi(th2_0 - arm.th2);
+    const double e3_post = wrap_pi(th3_0 - arm.th3);
 
-    const double w1_ns_raw = g * k_ns * e1;
-    const double w2_ns_raw = g * k_ns * e2;
-    const double w3_ns_raw = g * k_ns * e3;
+    const double w1_ns_raw = g * k_ns * e1_post;
+    const double w2_ns_raw = g * k_ns * e2_post;
+    const double w3_ns_raw = g * k_ns * e3_post;
 
     const double w1_ns = p11*w1_ns_raw + p12*w2_ns_raw + p13*w3_ns_raw;
     const double w2_ns = p21*w1_ns_raw + p22*w2_ns_raw + p23*w3_ns_raw;
@@ -176,6 +188,10 @@ int main() {
     const double w1d = w1_task + w1_ns;
     const double w2d = w2_task + w2_ns;
     const double w3d = w3_task + w3_ns;
+
+    const double ed1 = w1d - arm.w1;
+    const double ed2 = w2d - arm.w2;
+    const double ed3 = w3d - arm.w3;
 
     // computed torque for plant th'' = tau - b*w
     double w1d_dot = 0.0, w2d_dot = 0.0, w3d_dot = 0.0;
@@ -191,15 +207,15 @@ int main() {
     w2d_dot = std::clamp(w2d_dot, -a_lim, a_lim);
     w3d_dot = std::clamp(w3d_dot, -a_lim, a_lim);
 
-    const double a1_cmd = w1d_dot + k_w * (w1d - arm.w1);
-    const double a2_cmd = w2d_dot + k_w * (w2d - arm.w2);
-    const double a3_cmd = w3d_dot + k_w * (w3d - arm.w3);
+    const double a1_cmd = w1d_dot + k_w * ed1;
+    const double a2_cmd = w2d_dot + k_w * ed2;
+    const double a3_cmd = w3d_dot + k_w * ed3;
 
     double M[3][3];
-    arm.inertia(M);
+    model.inertia(M);
 
     double h[3];
-    arm.bias(h);
+    model.bias(h);
 
     const double tau1 = M[0][0] * a1_cmd + M[0][1] * a2_cmd + M[0][2] * a3_cmd + h[0] + arm.b1 * arm.w1;
     const double tau2 = M[1][0] * a1_cmd + M[1][1] * a2_cmd + M[1][2] * a3_cmd + h[1] + arm.b2 * arm.w2;
